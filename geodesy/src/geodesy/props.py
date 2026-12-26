@@ -39,10 +39,20 @@
 
 """
 
+from typing import List, Optional, Protocol, Set, Tuple
+
 from geographic_msgs.msg import KeyValue
 
-def get(msg, key):
-    """ Get property value.
+
+class _HasProps(Protocol):
+    """Message with a mutable list of KV props."""
+
+    @property
+    def props(self) -> List[KeyValue]: ...
+
+
+def get(msg: _HasProps, key: str) -> Optional[str]:
+    """Get property value.
 
     :param msg: Message containing properties.
     :param key: Property key to match.
@@ -56,8 +66,9 @@ def get(msg, key):
             return prop.value
     return None
 
-def match(msg, key_set):
-    """ Match message properties.
+
+def match(msg: _HasProps, key_set: Set[str]) -> Optional[Tuple[str, str]]:
+    """Match message properties.
 
     :param msg:     Message containing properties.
     :param key_set: Set of property keys to match.
@@ -65,18 +76,19 @@ def match(msg, key_set):
     :raises: :exc:`ValueError` if key_set is not a set
     """
     if type(key_set) is not set:
-        raise ValueError('property matching requires a set of keys')
+        raise ValueError("property matching requires a set of keys")
     for prop in msg.props:
         if prop.key in key_set:
             return (prop.key, prop.value)
     return None
 
-def put(msg, key, val=''):
-    """ Add KeyValue to message properties.
 
-    :param msg:   Message to update.
-    :param key:   Property key name.
-    :param value: Corresponding value string (default '').
+def put(msg: _HasProps, key: str, val: object = "") -> None:
+    """Add or update a KeyValue in message properties.
+
+    :param msg: Message to update.
+    :param key: Property key name.
+    :param val: Value to convert to a string (default '').
     """
     for prop in msg.props:
         if prop.key == key:

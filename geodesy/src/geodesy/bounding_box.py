@@ -39,19 +39,28 @@ Bounding box functions for geographic maps.
 
 """
 
+import math
+from typing import Tuple
+
 from geographic_msgs.msg import BoundingBox
 
-def getLatLong(bbox):
+
+def getLatLong(bbox: BoundingBox) -> Tuple[float, float, float, float]:
     """
     Get the tuple of minimum and maximum latitudes and longitudes.
 
     :param bbox: `geographic_msgs/BoundingBox`_.
     :returns: (min_lat, min_lon, max_lat, max_lon)
     """
-    return (bbox.min_pt.latitude, bbox.min_pt.longitude,
-            bbox.max_pt.latitude, bbox.max_pt.longitude)
+    return (
+        bbox.min_pt.latitude,
+        bbox.min_pt.longitude,
+        bbox.max_pt.latitude,
+        bbox.max_pt.longitude,
+    )
 
-def is2D(bbox):
+
+def is2D(bbox: BoundingBox) -> bool:
     """
     Two-dimensional bounding box predicate.
 
@@ -60,7 +69,8 @@ def is2D(bbox):
     """
     return bbox.min_pt.altitude != bbox.min_pt.altitude
 
-def isGlobal(bbox):
+
+def isGlobal(bbox: BoundingBox) -> bool:
     """
     Global bounding box predicate.
 
@@ -69,7 +79,10 @@ def isGlobal(bbox):
     """
     return bbox.min_pt.latitude != bbox.min_pt.latitude
 
-def makeBounds2D(min_lat, min_lon, max_lat, max_lon):
+
+def makeBounds2D(
+    min_lat: float, min_lon: float, max_lat: float, max_lon: float
+) -> BoundingBox:
     """
     Create a 2D geographic bounding box (ignoring altitudes).
 
@@ -80,16 +93,23 @@ def makeBounds2D(min_lat, min_lon, max_lat, max_lon):
     :returns: `geographic_msgs/BoundingBox`_ object.
     """
     bbox = BoundingBox()
-    bbox.min_pt.latitude =  min_lat
+    bbox.min_pt.latitude = min_lat
     bbox.min_pt.longitude = min_lon
-    bbox.min_pt.altitude =  float('nan')
-    bbox.max_pt.latitude =  max_lat
+    bbox.min_pt.altitude = math.nan
+    bbox.max_pt.latitude = max_lat
     bbox.max_pt.longitude = max_lon
-    bbox.max_pt.altitude =  float('nan')
+    bbox.max_pt.altitude = math.nan
     return bbox
 
-def makeBounds3D(min_lat, min_lon, min_alt,
-                 max_lat, max_lon, max_alt):
+
+def makeBounds3D(
+    min_lat: float,
+    min_lon: float,
+    min_alt: float,
+    max_lat: float,
+    max_lon: float,
+    max_alt: float,
+) -> BoundingBox:
     """
     Create a 3D geographic bounding box (including altitudes).
 
@@ -102,25 +122,26 @@ def makeBounds3D(min_lat, min_lon, min_alt,
     :returns: `geographic_msgs/BoundingBox`_ object.
     """
     bbox = BoundingBox()
-    bbox.min_pt.latitude =  min_lat
+    bbox.min_pt.latitude = min_lat
     bbox.min_pt.longitude = min_lon
-    bbox.min_pt.altitude =  min_alt
-    bbox.max_pt.latitude =  max_lat
+    bbox.min_pt.altitude = min_alt
+    bbox.max_pt.latitude = max_lat
     bbox.max_pt.longitude = max_lon
-    bbox.max_pt.altitude =  max_alt
+    bbox.max_pt.altitude = max_alt
     return bbox
 
-def makeGlobal():
+
+def makeGlobal() -> BoundingBox:
     """
     Create a global bounding box, which matches any valid coordinate.
 
     :returns: `geographic_msgs/BoundingBox`_ object.
     """
     bbox = BoundingBox()
-    bbox.min_pt.latitude = float('nan')
-    bbox.min_pt.longitude = float('nan')
-    bbox.min_pt.altitude = float('nan')
-    bbox.max_pt.latitude = float('nan')
-    bbox.max_pt.longitude = float('nan')
-    bbox.max_pt.altitude = float('nan')
+    bbox.min_pt.latitude = math.nan
+    bbox.min_pt.longitude = math.nan
+    bbox.min_pt.altitude = math.nan
+    bbox.max_pt.latitude = math.nan
+    bbox.max_pt.longitude = math.nan
+    bbox.max_pt.altitude = math.nan
     return bbox

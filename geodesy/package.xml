@@ -23,6 +23,7 @@
   <depend>sensor_msgs</depend>
   <depend>unique_identifier_msgs</depend>
   <depend>python3-pyproj</depend>
+  <exec_depend>python3-numpy</exec_depend>
 
   <!-- these dependencies are only for testing -->
   <test_depend>ament_cmake_gtest</test_depend>
