@@ -48,10 +48,22 @@ Universal Transverse Mercator (UTM_) coordinates.
 """
 
 import math
+from typing import Dict, List, Optional, TypeVar, Union, cast, overload
+
+import numpy
+from geographic_msgs.msg import GeoPoint, WayPoint
+from geometry_msgs.msg import Point
+
 import geodesy.utm
 
-from geographic_msgs.msg import WayPoint
-from geometry_msgs.msg import Point
+_Default = TypeVar("_Default")
+
+
+def _waypoint_uuid(waypt: WayPoint) -> numpy.ndarray:
+    """Return the waypoint UUID as a NumPy array."""
+    # ROS declares the UUID field as Any.
+    return cast(numpy.ndarray, waypt.id.uuid)
+
 
 class WuPoint:
     """
@@ -59,57 +71,58 @@ class WuPoint:
     information.
 
     :param waypt: `geographic_msgs/WayPoint`_ message.
-    :param utm: Corresponding :class:`geodesy.utm.UTMPoint` object. If None
-                provided, the *utm* object will be created.
- 
+    :param utm: UTM coordinates for the waypoint. If omitted, the constructor
+                computes them from the waypoint's position.
+
     .. describe:: str(wu_point)
- 
+
        :returns: String representation of :class:`WuPoint` object.
     """
 
-    def __init__(self, waypt, utm=None):
+    utm: geodesy.utm.UTMPoint
+
+    def __init__(self, waypt: WayPoint, utm: Optional[geodesy.utm.UTMPoint] = None):
         """Constructor.
 
         Collects relevant information from the way point message, and
         creates the corresponding  :class:`geodesy.utm.UTMPoint`.
         """
-        self.way_pt = waypt
+        self.way_pt: WayPoint = waypt
 
         if utm:
             self.utm = utm
         else:
-            # convert latitude and longitude to UTM (ignoring altitude)
             self.utm = geodesy.utm.fromMsg(waypt.position)
 
-    def __str__(self):
-        """:returns: String representation of :class:`WuPoint` """
-        # uses python3-compatible str.format() method:
-        return str(self.way_pt) + '\n' + str(self.utm)
+    def __str__(self) -> str:  # pyright: ignore[reportImplicitOverride]
+        """:returns: String representation of :class:`WuPoint`"""
+        return str(self.way_pt) + "\n" + str(self.utm)
 
-    def is2D(self):
-        """:returns: True if no altitude provided. """
+    def is2D(self) -> bool:
+        """:returns: True if no altitude provided."""
         geo_point = self.way_pt.position
         return geo_point.altitude != geo_point.altitude
 
-    def position(self):
+    def position(self) -> GeoPoint:
         """:returns: Corresponding `geographic_msgs/GeoPoint`_ message."""
         return self.way_pt.position
 
-    def toPoint(self):
+    def toPoint(self) -> Point:
         """:returns: Corresponding `geometry_msgs/Point`_ message."""
         return self.utm.toPoint()
 
-    def toPointXY(self):
-        """:returns: `geometry_msgs/Point`_ with X and Y coordinates, and Z coordinate of zero. """
-        return Point(x = self.utm.easting, y = self.utm.northing)
+    def toPointXY(self) -> Point:
+        """:returns: `geometry_msgs/Point`_ with X and Y coordinates, and Z coordinate of zero."""
+        return Point(x=self.utm.easting, y=self.utm.northing)
 
-    def toWayPoint(self):
-        """:returns: Corresponding `geographic_msgs/WayPoint`_ message. """
+    def toWayPoint(self) -> WayPoint:
+        """:returns: Corresponding `geographic_msgs/WayPoint`_ message."""
         return self.way_pt
 
-    def uuid(self):
-        """:returns: UUID_ of way point. """
-        return self.way_pt.id.uuid
+    def uuid(self) -> numpy.ndarray:
+        """Return the waypoint UUID as a NumPy array."""
+        return _waypoint_uuid(self.way_pt)
+
 
 class WuPointSet:
     """
@@ -118,6 +131,10 @@ class WuPointSet:
     `geographic_msgs/RouteNetwork`_ message.  UTM_ coordinates are
     available for each way point, but they are evaluated lazily, only
     when needed.
+
+    Use the UUID as a string when looking up a point. For a ``WuPoint``,
+    use ``str(point.uuid())``. For a ``WayPoint`` message, use
+    ``str(waypt.id.uuid)``.
 
     :param points: array of `geographic_msgs/WayPoint`_ messages
 
@@ -128,70 +145,75 @@ class WuPointSet:
        :returns: The number of points in the set.
 
     .. describe:: wu_set[uuid]
- 
+
        :returns: The point with key *uuid*.  Raises a :exc:`KeyError`
                  if *uuid* is not in the set.
- 
+
     .. describe:: uuid in wu_set
- 
+
        :returns: ``True`` if *wu_set* has a key *uuid*, else ``False``.
- 
+
     .. describe:: uuid not in wu_set
- 
+
        Equivalent to ``not uuid in wu_set``.
- 
+
     .. describe:: iter(wu_set)
- 
+
        :returns: An iterator over the points in the set.
 
     These methods are also provided:
 
     """
 
-    def __init__(self, points):
+    points: List[WayPoint]
+    way_point_ids: Dict[str, int]
+    utm_points: List[Optional[geodesy.utm.UTMPoint]]
+
+    def __init__(self, points: List[WayPoint]):
         """Constructor.
 
         Collects relevant way point information from the way point
         array, and provides convenient access to the data.
         """
         self.points = points
+        self.iter_index: int = 0
 
         # Initialize way point information.
-        self.way_point_ids = {}         # points symbol table
-        self.n_points = len(self.points)
-        for wid in range(self.n_points):
-            self.way_point_ids[str(self.points[wid].id.uuid)] = wid
+        self.way_point_ids = {}
+        self.n_points: int = len(self.points)
+        for wid, waypt in enumerate(self.points):
+            self.way_point_ids[str(_waypoint_uuid(waypt))] = wid
 
         # Create empty list of UTM points, corresponding to map points.
         # They will be evaluated lazily, when first needed.
-        self.utm_points = [None for wid in range(self.n_points)]
+        self.utm_points = [None for _ in range(self.n_points)]
 
-    def __contains__(self, item):
-        """ Point set membership. """
+    def __contains__(self, item: str) -> bool:
+        """Point set membership."""
         return item in self.way_point_ids
 
-    def __getitem__(self, key):
+    def __getitem__(self, key: str) -> WuPoint:
         """
-        :param key: UUID_ of desired point.
+        :param key: The waypoint UUID as a string.
         :returns: Named :class:`WuPoint`.
         :raises: :exc:`KeyError` if no such point
         """
         index = self.way_point_ids[key]
         return self._get_point_with_utm(index)
 
-    def __iter__(self):
-        """ Points iterator. """
+    def __iter__(self) -> "WuPointSet":
+        """Points iterator."""
         self.iter_index = 0
         return self
 
-    def __len__(self):
+    def __len__(self) -> int:
         """Point set length."""
         return self.n_points
 
-    def __next__(self):
+    def __next__(self) -> WuPoint:
         return self.next()
 
-    def _get_point_with_utm(self, index):
+    def _get_point_with_utm(self, index: int) -> WuPoint:
         """Get way point with UTM coordinates.
 
         Creates the corresponding :class:`UTMPoint`, if necessary.
@@ -206,8 +228,8 @@ class WuPointSet:
             self.utm_points[index] = utm_pt
         return WuPoint(way_pt, utm=utm_pt)
 
-    def distance2D(self, idx1, idx2):
-        """ Compute 2D Euclidean distance between points.
+    def distance2D(self, idx1: int, idx2: int) -> float:
+        """Compute 2D Euclidean distance between points.
 
         :param idx1: Index of first point.
         :param idx2: Index of second point.
@@ -219,10 +241,10 @@ class WuPointSet:
         p2 = self._get_point_with_utm(idx2)
         dx = p2.utm.easting - p1.utm.easting
         dy = p2.utm.northing - p1.utm.northing
-        return math.sqrt(dx*dx + dy*dy)
+        return math.sqrt(dx * dx + dy * dy)
 
-    def distance3D(self, idx1, idx2):
-        """ Compute 3D Euclidean distance between points.
+    def distance3D(self, idx1: int, idx2: int) -> float:
+        """Compute 3D Euclidean distance between points.
 
         :param idx1: Index of first point.
         :param idx2: Index of second point.
@@ -235,12 +257,20 @@ class WuPointSet:
         dx = p2.utm.easting - p1.utm.easting
         dy = p2.utm.northing - p1.utm.northing
         dz = p2.utm.altitude - p1.utm.altitude
-        return math.sqrt(dx*dx + dy*dy + dz*dz)
+        return math.sqrt(dx * dx + dy * dy + dz * dz)
 
-    def get(self, key, default=None):
-        """ Get point, if defined.
+    @overload
+    def get(self, key: str, default: None = None) -> Optional[WuPoint]: ...
 
-        :param key: UUID_ of desired point.
+    @overload
+    def get(self, key: str, default: _Default) -> Union[WuPoint, _Default]: ...
+
+    def get(
+        self, key: str, default: Optional[_Default] = None
+    ) -> Union[WuPoint, _Default, None]:
+        """Get point, if defined.
+
+        :param key: The waypoint UUID as a string.
         :param default: value to return if no such point.
         :returns: Named :class:`WuPoint`, if successful; otherwise default.
         """
@@ -250,20 +280,27 @@ class WuPointSet:
         else:
             return default
 
-    def index(self, key, default=None):
-        """ Get index of point, if defined.
+    @overload
+    def index(self, key: str, default: None = None) -> Optional[int]: ...
 
-        :param key: UUID_ of desired point.
+    @overload
+    def index(self, key: str, default: _Default) -> Union[int, _Default]: ...
+
+    def index(
+        self, key: str, default: Optional[_Default] = None
+    ) -> Union[int, _Default, None]:
+        """Get index of point, if defined.
+
+        :param key: The waypoint UUID as a string.
         :param default: value to return if no such point.
-        :returns: Index of point, if successful; otherwise default.
-                  Beware: the index may be 0, which evaluates False as
-                  a predicate, use ``is not None`` to test for
-                  presence.
+        :returns: The point's index, or the default if the key is missing.
+                  With the default of ``None``, use ``is not None`` to check
+                  for a match. The first point has index 0.
         """
         return self.way_point_ids.get(key, default)
 
-    def next(self):
-        """ Next iteration point.
+    def next(self) -> WuPoint:
+        """Next iteration point.
 
         :returns: Next :class:`WuPoint`.
         :raises: :exc:`StopIteration` when finished.

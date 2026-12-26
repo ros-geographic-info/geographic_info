@@ -39,7 +39,7 @@ Universal Transverse Mercator coordinate module.
 
 .. _MGRS: http://en.wikipedia.org/wiki/Military_grid_reference_system
 .. _`PROJ.4`: http://trac.osgeo.org/proj/
-.. _pyproj: http://pypi.python.org/pypi/pyproj 
+.. _pyproj: http://pypi.python.org/pypi/pyproj
 .. _UPS: http://en.wikipedia.org/wiki/Universal_Polar_Stereographic_coordinate_system
 .. _UTM: http://en.wikipedia.org/wiki/Universal_Transverse_Mercator_coordinate_system
 
@@ -49,11 +49,28 @@ Universal Transverse Mercator coordinate module.
 """
 
 import math
+from dataclasses import dataclass
+from typing import Protocol, Tuple
+
 import pyproj
-
 from geographic_msgs.msg import GeoPoint
-from geometry_msgs.msg   import Point
+from geometry_msgs.msg import Point
 
+
+class _HasCoordinates(Protocol):
+    """Message with WGS84 coords."""
+
+    @property
+    def latitude(self) -> float: ...
+
+    @property
+    def longitude(self) -> float: ...
+
+    @property
+    def altitude(self) -> float: ...
+
+
+@dataclass(eq=False, repr=False)
 class UTMPoint:
     """Universal Transverse Mercator (UTM_) point class.
 
@@ -76,59 +93,62 @@ class UTMPoint:
 
     """
 
-    def __init__(self, easting=float('nan'), northing=float('nan'),
-                 altitude=float('nan'), zone=0, band=' '):
-        """Construct UTMPoint object. """
-        self.easting = easting
-        self.northing = northing
-        self.altitude = altitude
-        self.zone = zone
-        self.band = band
+    easting: float = math.nan
+    northing: float = math.nan
+    altitude: float = math.nan
+    zone: int = 0
+    band: str = " "
 
-    def __str__(self):
-        """ :returns: string representation of :class:`UTMPoint`. """
-        # uses python3-compatible str.format() method:
-        return 'UTM: [{0:.3f}, {1:.3f}, {2:.3f}, {3}{4}]'.format(
-            self.easting, self.northing, self.altitude, self.zone, self.band)
+    def __str__(self) -> str:  # pyright: ignore[reportImplicitOverride]
+        """:returns: string representation of :class:`UTMPoint`."""
+        return "UTM: [{0:.3f}, {1:.3f}, {2:.3f}, {3}{4}]".format(
+            self.easting, self.northing, self.altitude, self.zone, self.band
+        )
 
-    def gridZone(self):
-        """:returns: (zone, band) tuple. """
+    def gridZone(self) -> Tuple[int, str]:
+        """:returns: (zone, band) tuple."""
         return (self.zone, self.band)
 
-    def is2D(self):
+    def is2D(self) -> bool:
         """:returns: True if altitude is not defined."""
         return self.altitude != self.altitude
 
-    def toPoint(self):
+    def toPoint(self) -> Point:
         """:returns: corresponding `geometry_msgs/Point`_ message.
         :todo: clamp message longitude to [-180..180]
         """
         if not self.valid():
-            raise ValueError('invalid UTM point: ' + str(self))
-        pt = Point(x = self.easting, y = self.northing)
+            raise ValueError("invalid UTM point: " + str(self))
+        pt = Point(x=self.easting, y=self.northing)
         if not self.is2D():
             pt.z = self.altitude
         return pt
 
-    def toMsg(self):
+    def toMsg(self) -> GeoPoint:
         """:returns: corresponding `geographic_msgs/GeoPoint`_ message.
         :todo: clamp message longitude to [-180..180]
         """
         if not self.valid():
-            raise ValueError('invalid UTM point: ' + str(self))
-        utm_proj = pyproj.Proj(proj='utm', zone=self.zone, datum='WGS84')
+            raise ValueError("invalid UTM point: " + str(self))
+        utm_proj = pyproj.Proj(proj="utm", zone=self.zone, datum="WGS84")
         msg = GeoPoint(altitude=self.altitude)
-        msg.longitude, msg.latitude = utm_proj(self.easting, self.northing,
-                                               inverse=True)
+        msg.longitude, msg.latitude = utm_proj(
+            self.easting, self.northing, inverse=True
+        )
         return msg
 
-    def valid(self):
-        """:returns: True if this is a valid UTM point. """
-        return (self.easting == self.easting
-                and self.northing == self.northing
-                and self.band != ' ')
+    def valid(self) -> bool:
+        """:returns: True if this is a valid UTM point."""
+        return (
+            self.easting == self.easting
+            and self.northing == self.northing
+            and self.band != " "
+        )
 
-def fromLatLong(latitude, longitude, altitude=float('nan')):
+
+def fromLatLong(
+    latitude: float, longitude: float, altitude: float = math.nan
+) -> UTMPoint:
     """Generate :class:`UTMPoint` from latitude, longitude and (optional) altitude.
 
     Latitude and longitude are expressed in degrees, relative to the
@@ -141,51 +161,80 @@ def fromLatLong(latitude, longitude, altitude=float('nan')):
     :returns: :class:`UTMPoint` object.
     """
     z, b = gridZone(latitude, longitude)
-    utm_proj = pyproj.Proj(proj='utm', zone=z, datum='WGS84')
-    e, n = utm_proj(longitude, latitude)
-    return UTMPoint(easting=e, northing=n, altitude=altitude, zone=z, band=b)
+    utm_proj = pyproj.Proj(proj="utm", zone=z, datum="WGS84")
+    coordinates: Tuple[float, float] = utm_proj(longitude, latitude)
+    easting, northing = coordinates
+    return UTMPoint(
+        easting=easting, northing=northing, altitude=altitude, zone=z, band=b
+    )
 
-def fromMsg(msg):
-    """
-    :param msg: `geographic_msgs/GeoPoint`_ message.
+
+def fromMsg(msg: _HasCoordinates) -> UTMPoint:
+    """Convert a message with WGS84 coordinates to UTM.
+
+    :param msg: A `geographic_msgs/GeoPoint`_, a ``sensor_msgs/NavSatFix``,
+                or any message with the same three fields. Latitude and
+                longitude are in degrees. Altitude is in meters.
     :returns: :class:`UTMPoint` object.
     """
     return fromLatLong(msg.latitude, msg.longitude, msg.altitude)
 
-def gridZone(lat, lon):
+
+def gridZone(lat: float, lon: float) -> Tuple[int, str]:
     """Find UTM zone and MGRS band for latitude and longitude.
 
-       :param lat: latitude in degrees, negative is South.
-       :param lon: longitude in degrees, negative is West.
-       :returns: (zone, band) tuple.
-       :raises: :exc:`ValueError` if lon not in [-180..180] or if lat
-                has no corresponding band letter.
+    :param lat: latitude in degrees, negative is South.
+    :param lon: longitude in degrees, negative is West.
+    :returns: (zone, band) tuple.
+    :raises: :exc:`ValueError` if lon not in [-180..180] or if lat
+             has no corresponding band letter.
 
-       :todo: handle polar (UPS_) zones: A, B, Y, Z.
+    :todo: handle polar (UPS_) zones: A, B, Y, Z.
     """
     if -180.0 > lon or lon > 180.0:
-        raise ValueError('invalid longitude: ' + str(lon))
-    zone = int((lon + 180.0)//6.0) + 1
-    band = ' '
-    if    84 >= lat and lat >= 72: band = 'X'
-    elif  72 > lat and lat >= 64:  band = 'W'
-    elif  64 > lat and lat >= 56:  band = 'V'
-    elif  56 > lat and lat >= 48:  band = 'U'
-    elif  48 > lat and lat >= 40:  band = 'T'
-    elif  40 > lat and lat >= 32:  band = 'S'
-    elif  32 > lat and lat >= 24:  band = 'R'
-    elif  24 > lat and lat >= 16:  band = 'Q'
-    elif  16 > lat and lat >= 8:   band = 'P'
-    elif   8 > lat and lat >= 0:   band = 'N'
-    elif   0 > lat and lat >= -8:  band = 'M'
-    elif  -8 > lat and lat >= -16: band = 'L'
-    elif -16 > lat and lat >= -24: band = 'K'
-    elif -24 > lat and lat >= -32: band = 'J'
-    elif -32 > lat and lat >= -40: band = 'H'
-    elif -40 > lat and lat >= -48: band = 'G'
-    elif -48 > lat and lat >= -56: band = 'F'
-    elif -56 > lat and lat >= -64: band = 'E'
-    elif -64 > lat and lat >= -72: band = 'D'
-    elif -72 > lat and lat >= -80: band = 'C'
-    else: raise ValueError('latitude out of UTM range: ' + str(lat))
+        raise ValueError("invalid longitude: " + str(lon))
+    zone = int((lon + 180.0) // 6.0) + 1
+    band = " "
+    if 84 >= lat and lat >= 72:
+        band = "X"
+    elif 72 > lat and lat >= 64:
+        band = "W"
+    elif 64 > lat and lat >= 56:
+        band = "V"
+    elif 56 > lat and lat >= 48:
+        band = "U"
+    elif 48 > lat and lat >= 40:
+        band = "T"
+    elif 40 > lat and lat >= 32:
+        band = "S"
+    elif 32 > lat and lat >= 24:
+        band = "R"
+    elif 24 > lat and lat >= 16:
+        band = "Q"
+    elif 16 > lat and lat >= 8:
+        band = "P"
+    elif 8 > lat and lat >= 0:
+        band = "N"
+    elif 0 > lat and lat >= -8:
+        band = "M"
+    elif -8 > lat and lat >= -16:
+        band = "L"
+    elif -16 > lat and lat >= -24:
+        band = "K"
+    elif -24 > lat and lat >= -32:
+        band = "J"
+    elif -32 > lat and lat >= -40:
+        band = "H"
+    elif -40 > lat and lat >= -48:
+        band = "G"
+    elif -48 > lat and lat >= -56:
+        band = "F"
+    elif -56 > lat and lat >= -64:
+        band = "E"
+    elif -64 > lat and lat >= -72:
+        band = "D"
+    elif -72 > lat and lat >= -80:
+        band = "C"
+    else:
+        raise ValueError("latitude out of UTM range: " + str(lat))
     return (zone, band)
